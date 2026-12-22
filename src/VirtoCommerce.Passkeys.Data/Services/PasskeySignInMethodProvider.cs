@@ -114,13 +114,13 @@ public class PasskeySignInMethodProvider(
         catch (InvalidOperationException)
         {
             // Identity throws when the passkey was read without its attestation object
-            return null;
+            return [];
         }
     }
 
     private static Guid? ReadAaguid(byte[] attestationObject)
     {
-        if (attestationObject is null)
+        if (attestationObject is null || attestationObject.Length == 0)
         {
             return null;
         }
