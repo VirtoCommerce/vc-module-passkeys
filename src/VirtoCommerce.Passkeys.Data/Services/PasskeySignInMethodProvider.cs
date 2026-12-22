@@ -2,7 +2,6 @@ using System;
 using System.Buffers.Text;
 using System.Collections.Generic;
 using System.Formats.Cbor;
-using System.Linq;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.Extensions.Options;
@@ -39,10 +38,28 @@ public class PasskeySignInMethodProvider(
         if (user != null)
         {
             var passkeys = await userManager.GetPasskeysAsync(user);
-            signInMethod.Keys = passkeys.Select(BuildSignInKey).ToList();
+            var keys = new List<SignInKey>(passkeys.Count);
+
+            foreach (var passkey in passkeys)
+            {
+                keys.Add(BuildSignInKey(await GetPasskeyToNameAsync(user, passkey)));
+            }
+
+            signInMethod.Keys = keys;
         }
 
         return [signInMethod];
+    }
+
+    // The passkey list omits the attestation object, so an unnamed key is read in full to name it by its authenticator
+    private async Task<UserPasskeyInfo> GetPasskeyToNameAsync(ApplicationUser user, UserPasskeyInfo passkey)
+    {
+        if (!string.IsNullOrWhiteSpace(passkey.Name))
+        {
+            return passkey;
+        }
+
+        return await userManager.GetPasskeyAsync(user, passkey.CredentialId) ?? passkey;
     }
 
     public virtual async Task<IdentityResult> RenameKeyAsync(ApplicationUser user, string signInMethodName, string keyId, string name)
@@ -83,14 +100,27 @@ public class PasskeySignInMethodProvider(
             return passkey.Name;
         }
 
-        var aaguid = ReadAaguid(passkey.AttestationObject);
+        var aaguid = ReadAaguid(GetAttestationObject(passkey));
 
         return KnownAuthenticators.GetName(aaguid);
     }
 
+    private static byte[] GetAttestationObject(UserPasskeyInfo passkey)
+    {
+        try
+        {
+            return passkey.AttestationObject;
+        }
+        catch (InvalidOperationException)
+        {
+            // Identity throws when the passkey was read without its attestation object
+            return [];
+        }
+    }
+
     private static Guid? ReadAaguid(byte[] attestationObject)
     {
-        if (attestationObject is null)
+        if (attestationObject is null || attestationObject.Length == 0)
         {
             return null;
         }
