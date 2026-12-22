@@ -23,6 +23,7 @@ public class PasskeySignInMethodProviderTests
     private const string _unknownAaguid = "11111111-1111-1111-1111-111111111111";
 
     private readonly List<UserPasskeyInfo> _passkeys = [];
+    private UserPasskeyInfo _storedPasskey;
 
     [Theory]
     [InlineData(_windowsHelloAaguid, "Windows Hello")]
@@ -41,6 +42,57 @@ public class PasskeySignInMethodProviderTests
         // Assert
         var key = Assert.Single(Assert.Single(signInMethods).Keys);
         Assert.Equal(expectedName, key.Name);
+    }
+
+    [Fact]
+    public async Task GetSignInMethodsAsync_Should_NameUnnamedKeyByAaguid_WhenListedWithoutAttestationObject()
+    {
+        // Arrange
+        var user = new ApplicationUser { Id = "user-id" };
+        _passkeys.Add(BuildListedPasskey());
+        _storedPasskey = BuildPasskey(_windowsHelloAaguid);
+
+        var provider = CreateProvider();
+
+        // Act
+        var signInMethods = await provider.GetSignInMethodsAsync(user);
+
+        // Assert
+        var key = Assert.Single(Assert.Single(signInMethods).Keys);
+        Assert.Equal("Windows Hello", key.Name);
+    }
+
+    [Fact]
+    public async Task GetSignInMethodsAsync_Should_LeaveKeyUnnamed_WhenAttestationObjectIsUnavailable()
+    {
+        // Arrange
+        var user = new ApplicationUser { Id = "user-id" };
+        _passkeys.Add(BuildListedPasskey());
+
+        var provider = CreateProvider();
+
+        // Act
+        var signInMethods = await provider.GetSignInMethodsAsync(user);
+
+        // Assert
+        var key = Assert.Single(Assert.Single(signInMethods).Keys);
+        Assert.Null(key.Name);
+    }
+
+    // UserManager.GetPasskeysAsync (Identity 10.0.16+) lists passkeys without the attestation object and client data
+    private static UserPasskeyInfo BuildListedPasskey()
+    {
+        return new UserPasskeyInfo(
+            credentialId: [1],
+            publicKey: [2],
+            createdAt: DateTimeOffset.UtcNow,
+            signCount: 0,
+            transports: [],
+            isUserVerified: true,
+            isBackupEligible: true,
+            isBackedUp: true,
+            attestationObject: null,
+            clientDataJson: null);
     }
 
     private static UserPasskeyInfo BuildPasskey(string aaguid)
@@ -72,6 +124,10 @@ public class PasskeySignInMethodProviderTests
         userManager
             .Setup(x => x.GetPasskeysAsync(It.IsAny<ApplicationUser>()))
             .ReturnsAsync(_passkeys);
+
+        userManager
+            .Setup(x => x.GetPasskeyAsync(It.IsAny<ApplicationUser>(), It.IsAny<byte[]>()))
+            .ReturnsAsync(() => _storedPasskey);
 
         return new PasskeySignInMethodProvider(Options.Create(new PasskeyOptions()), userManager.Object);
     }
